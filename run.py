@@ -1,10 +1,40 @@
 import argparse
-import sys
+import re
 import os
-import tempfile
 import torch
 from transformers import AutoModel, AutoTokenizer, EsmcModel
 from Bio import SeqIO
+
+#for HPC cluster
+import subprocess
+subprocess.run(["nvidia-smi"])
+
+
+def id_cleaner(header: str) -> str:
+    """Extracts the main identifier from a FASTA header
+
+    Examples:
+    - '>O14880' -> 'O14880'
+    - '>sp|O14880' -> 'O14880'
+    - '>sp|O14880|MGST3_HUMAN' -> 'O14880'
+    - '>tr|A0A024RBG1|A0A024RBG1_HUMAN Glutathione S-transferase 3, mitochondrial OS=Homo sapiens OX=9606 GN=MGST3 PE=1 SV=1' -> 'A0A024RBG1'
+    - '>NP_001234.1' -> 'NP_001234.1'
+    """
+    if header.startswith(">"):
+         header = header[1:]
+
+    header = header.split()[0]
+
+    if "|" in header:
+        identifier = header.split("|")[1]
+    else:
+        identifier = header[1:]
+
+    # Replaces strange characters from the identifier for safe files saving
+    return re.sub(r'[\\/*?:"<>|]', "_", identifier)
+         
+
+
 
 
 def load_model_and_tokenizer(model_name, device):
@@ -16,27 +46,11 @@ def load_model_and_tokenizer(model_name, device):
     elif 'esm2' in model_name:
         model = AutoModel.from_pretrained(model_name, output_hidden_states=True)
     else:   # Work in progress
-        return ValueError(f'{model_name} not supported. Exit...')
+        raise ValueError(f'{model_name} not supported. Exit...')
 
     model.to(device)
     model.eval()
     return tokenizer, model
-
-def process_fasta_in_batches(fasta_path, batch_size=16):
-
-    # Load the Sequences and sort them based on the length
-    records = list(SeqIO.parse(fasta_path, "fasta"))
-    records.sort(key=lambda r: len(r.seq))
-
-    # Creates a batch generator
-    for i in range(0, len(records), batch_size):
-        batch = records[i : i + batch_size]
-
-        # Extraxts IDs and sequences
-        batch_ids = [r.id for r in batch]
-        batch_seqs = [str(r.seq) for r in batch]
-        yield batch_ids, batch_seqs
-
 
 def args_parser():
     parser = argparse.ArgumentParser(
@@ -46,7 +60,7 @@ def args_parser():
         "--fasta", required=True, help="Path to the FASTA file"
     )
     parser.add_argument(
-        "--output_dir", required=True, help="Directory for embeddings storage"
+        "--opath", required=True, help="Directory for embeddings storage"
     )
     parser.add_argument(
         "--model_name",
@@ -68,7 +82,7 @@ def main():
     args = args_parser()
 
     # Creates the embeddings dir and set the device
-    os.makedirs(args.output_dir, exist_ok=True)                 
+    os.makedirs(args.opath, exist_ok=True)                 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f'Device: {device}')
 
@@ -101,52 +115,26 @@ def main():
             else:
                     hidden_states = outputs[0]
 
-            # CHECKPOINT: save the embeddings
+            # Save embeddings
+            for idx, protein_id in enumerate(batch_ids):
 
+                protein_id = id_cleaner(protein_id)
 
-    ...
+                seq_len = len(batch_seqs[idx])
+
+                # Remove padding and special tokens
+                protein_embedding = (hidden_states[idx, 1 : seq_len + 1]).detach().cpu()
+
+                out_path = os.path.join(args.opath, f"{protein_id}.pt")
+
+                torch.save(protein_embedding, out_path)
+
+            print(
+                f"Processed batch {i // args.batch_size + 1} /"
+                f" {(len(records) + args.batch_size - 1) // args.batch_size}"
+            )
+    print('Extraction completed')
 
 
 if __name__ == "__main__":
-
-    #TEST
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-
-    # facebook/esm2_t6_8M_UR50D
-    model_id = 'biohub/ESMC-300M'
-
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tokenizer = AutoTokenizer.from_pretrained(model_id, cache_dir=tmp_dir)
-        model = AutoModel.from_pretrained(
-            model_id, cache_dir=tmp_dir, output_hidden_states=True
-        )
-        model.to(device)
-        model.eval()
-
-        # 2. VEDI I FILE SCARICATI NELLA CARTELLA TEMPORANEA
-        print("\nFile presenti nella cartella temporanea prima della cancellazione:")
-        print(os.listdir(tmp_dir))
-
-        # 3. VERIFICA CHE IL MODELLO FUNZIONI (Test rapido)
-        print("\nEsecuzione di un test rapido di inferenza...")
-        dummy_seq = "ACDEFGHIKLMNPQRSTVWY"
-
-        inputs = tokenizer(dummy_seq, return_tensors="pt").to(device)
-        with torch.no_grad():
-            outputs = model(**inputs)
-    
-        # Mostra la forma (shape) dell'embedding prodotto dall'ultimo layer nascosto
-        print(f"Shape degli embedding ottenuti: {outputs.last_hidden_state.shape}")
-        print(f"embedding primo residuo: {outputs.last_hidden_state[0][1]}")
-        print("Modello caricato e testato con successo!")
-
-# Fuori dal blocco 'with', la cartella temporanea viene eliminata automaticamente
-print("\nBlocco terminato: la cartella temporanea è stata pulita.")
-
-#    for ids, seqs in process_fasta_in_batches(sys.argv[1], 5):
-#        print(len(ids), len(seqs), len(seqs[-1]))
-
-# Esempio di utilizzo:
-# for ids, seqs in process_fasta_in_batches("tuo_file.fasta", batch_size=16):
-#     print(f"Processando batch di {len(seqs)} sequenze (lunghezza max: {len(seqs[-1])})")
-#     # Qui inserisci il codice per passare 'seqs' al tuo Protein Language Model
+    main()
