@@ -2,12 +2,23 @@ import argparse
 import re
 import os
 import torch
-from transformers import AutoModel, AutoTokenizer, EsmcModel
+from transformers import AutoModel, AutoTokenizer, EsmcModel, T5EncoderModel
 from Bio import SeqIO
 
-#for HPC cluster
-import subprocess
-subprocess.run(["nvidia-smi"])
+PLMS_DICT = {
+    # Rostlab models
+    "prott5":    "Rostlab/prot_t5_xl_uniref50",
+    # ESM2 models
+    "esm2_6m":   "facebook/esm2_t6_8M_UR50D",
+    "esm2_650m": "facebook/esm2_t33_650M_UR50D",
+    "esm2_3b":   "facebook/esm2_t36_3B_UR50D",
+    "esm2_15b":  "facebook/esm2_t48_15B_UR50D",
+    # ESMC (Cambrian) Models
+    "esmc_300m": "biohub/ESMC-300M",
+    "esmc_600m": "biohub/ESMC-600M",
+    "esmc_6b":   "biohub/ESMC-6B",
+
+}
 
 
 def id_cleaner(header: str) -> str:
@@ -39,9 +50,13 @@ def id_cleaner(header: str) -> str:
 
 def load_model_and_tokenizer(model_name, device):
     print(f'Loading {model_name}...')
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    tokenizer = AutoTokenizer.from_pretrained(model_name, do_lower_case=False)
 
-    if 'esmc' in model_name:
+    model_name = model_name.lower()
+
+    if "t5" in model_name:
+            model = T5EncoderModel.from_pretrained(model_name, torch_dtype=torch.float16)
+    elif 'esmc' in model_name:
         model = EsmcModel.from_pretrained(model_name)
     elif 'esm2' in model_name:
         model = AutoModel.from_pretrained(model_name, output_hidden_states=True)
@@ -65,7 +80,18 @@ def args_parser():
     parser.add_argument(
         "--model_name",
         default="facebook/esm2_t6_8M_UR50D",
-        choices=['facebook/esm2_t6_8M_UR50D', 'biohub/ESMC-300M'],
+        choices=[
+             'prott5',
+
+            'esm2_6m',
+            'esm2_650m',
+            'esm2_3b',
+            'esm2_15b',
+
+            'esmc_300m',
+            'esmc_600m',
+            'esmc_6b',
+            ],
         help="Model ID in Hugging Face",
     )
     parser.add_argument(
@@ -81,6 +107,8 @@ def args_parser():
 def main():
     args = args_parser()
 
+    model_name = PLMS_DICT[args.model_name]
+
     # Creates the embeddings dir and set the device
     os.makedirs(args.opath, exist_ok=True)                 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -88,7 +116,7 @@ def main():
 
     # Load the model
     # The tokenizer of the model is needed to map every residue in the numeric ID of the model's vocabulary, and adds BOS and EOS  
-    tokenizer, model = load_model_and_tokenizer(args.model_name, device)
+    tokenizer, model = load_model_and_tokenizer(model_name, device)
 
     # Read and sort the sequences of the FASTA file
     records = list(SeqIO.parse(args.fasta, "fasta"))
@@ -101,6 +129,14 @@ def main():
             batch = records[i: i + args.batch_size]
             batch_ids = [r.id for r in batch]
             batch_seqs = [str(r.seq) for r in batch]
+
+            if "t5" in model_name.lower():  # For T5 models the sequences need additonal parsing
+                batch_seqs = [
+                                " ".join(list(re.sub(r"[UZOB]", "X", str(r.seq).upper())))
+                                if "t5" in model_name.lower()
+                                else str(r.seq)
+                                for r in batch
+                            ]
 
             # Tokenize and adapt the padding to the current batch
             inputs = tokenizer(batch_seqs, padding=True, return_tensors='pt').to(device)

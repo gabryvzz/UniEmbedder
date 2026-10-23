@@ -1,18 +1,29 @@
 #!/bin/bash
 
-#SBATCH -J UniEmbedding_esm2_8M     # job name
-#SBATCH -o job_%j.out               # std out
-#SBATCH -e job_%j.err               # std err
-#SBATCH --time=01:00:00             # time limit
-#SBATCH --nodes=1                   # number of nodes
-#SBATCH --gres=gpu:1                # gpus per node
-#SBATCH --partition=long            # general purpose gpu partition
-#SBATCH --qos=cscc-gpu-qos          # QoS
+
+#SBATCH -J "UniEmbedding_esmc_300m"
+#SBATCH -o job_%j.out
+#SBATCH -e job_%j.err
+#SBATCH --time=00:30:00
+#SBATCH --nodes=1
+#SBATCH --gres=gpu:1
+#SBATCH --partition=cscc-gpu-p
+#SBATCH --qos=gpu-debug-qos
 #SBATCH --mem=16G
 
 # (Optional)
 #SBATCH --cpus-per-task=4           # cpus core per gpu task
 
+# hardware control
+echo "=== GPU state ==="
+if command -v rocm-smi &> /dev/null; then
+    rocm-smi
+elif command -v nvidia-smi &> /dev/null; then
+    nvidia-smi
+else
+    echo "No GPU tool found"
+fi
+echo "======================="
 echo "=== Job launched on $(hostname) - $(date) ==="
 echo "$(nvidia-smi)"
 
@@ -24,25 +35,22 @@ module load mpi
 source ~/.bashrc
 conda activate torch_env
 
-# 2. Redirects on HF cache in scratch
-export HF_HOME="/scratch/$USER/huggingface_cache"
+# 2. Redirects on HF cache in lustre storage
+export HF_HOME="/l/users/$USER/huggingface_cache"
 mkdir -p "$HF_HOME"
 
 # (For the future)
 # export HF_TOKEN="<token>"
 
-# 3. Creates log path
-mkdir -p logs
-
-# 4. Arguments
+# 3. Arguments
 FASTA_FILE=$1
 OUTPUT_DIR=$2
 MODEL_NAME=$3
 
-# 5. Script execution
-python extract_embeddings.py \
+# 4. Script execution
+python run.py \
     --fasta "$FASTA_FILE" \
-    --output_dir "$OUTPUT_DIR" \
+    --opath "$OUTPUT_DIR" \
     --model_name "$MODEL_NAME" \
     --batch_size 16
 
