@@ -46,12 +46,14 @@ mkdir -p "$HF_HOME"
 FASTA_FILE=$1
 OUTPUT_DIR=$2
 MODEL_NAME=$3
+LAYER=$4
 
 # 4. Script execution
 python run.py \
     --fasta "$FASTA_FILE" \
     --opath "$OUTPUT_DIR" \
     --model_name "$MODEL_NAME" \
+    --layer "$LAYER" \
     --batch_size 16
 
 echo "=== Job COMPLETED - $(date) ==="

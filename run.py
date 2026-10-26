@@ -1,9 +1,17 @@
+#!/usr/bin/env python
+
 import argparse
 import re
 import os
 import torch
 from transformers import AutoModel, AutoTokenizer, EsmcModel, T5EncoderModel
 from Bio import SeqIO
+
+from utils.pooling import avg_pooling
+
+EMBTYPES_TO_FUNC = {
+    "avgpool": avg_pooling,
+}
 
 PLMS_DICT = {
     # Rostlab models
@@ -19,6 +27,8 @@ PLMS_DICT = {
     "esmc_6b":   "biohub/ESMC-6B",
 
 }
+
+
 
 
 def id_cleaner(header: str) -> str:
@@ -101,7 +111,9 @@ def get_residue_token_positions(tokenizer, input_ids_1d, attention_mask_1d):
 
 def args_parser():
     parser = argparse.ArgumentParser(
-        description="Extracts Embeddings from a fasta file"
+        description="Extracts Embeddings from a fasta file. \
+        WARNING: Embedding .pt filenames do not report the LAYER information, \
+        please consider naming Directories differently (es. ProtT5_layer0/, ProtT5_layer15)"
     )
     parser.add_argument(
         "--fasta", required=True, help="Path to the FASTA file"
@@ -131,6 +143,14 @@ def args_parser():
         type=int,
         default=-1,
         help="Layer index to extract embeddings from (-1 for the last layer, 0 for embedding layer, 1+ for transformer layers). Default = %(default)s"
+    )
+    parser.add_argument(
+        "--emb_types",
+        type=str,
+        nargs="+",
+        default=['pertok'],
+        choices=["pertok", "avgpool"],
+        help='Types of embeddings returned. Default = %(default)s'
     )
     parser.add_argument(
         "--batch_size",
@@ -176,8 +196,6 @@ def main():
 
             special_ids = set(tokenizer.all_special_ids)    ###################################################################
 
-            print("TOKEN EMBEDDINGS SHAPE:", token_embeddings.shape)
-
             for idx, protein_id in enumerate(batch_ids):
                 protein_id = id_cleaner(protein_id)
 
@@ -191,10 +209,18 @@ def main():
                 )
 
                 valid_mask = attn_mask & residue_mask
-                protein_embedding = token_embeddings[idx][valid_mask].detach().cpu()
+                emb_pertok = token_embeddings[idx][valid_mask].detach().cpu().to(torch.float32).contiguous()
 
-                out_path = os.path.join(args.opath, f"{protein_id}.pt")
-                torch.save(protein_embedding, out_path)
+                for emb_type in args.emb_types:
+
+                    pt_filename = f"{protein_id}_{emb_type}.pt"
+                    out_path = os.path.join(args.opath, pt_filename)
+
+                    if emb_type == "pertok":                # Saves the per_token embeddings
+                        torch.save(emb_pertok, out_path)
+                    else:                                   # applies the desired transformation and saves the embedding
+                        processed_emb = EMBTYPES_TO_FUNC[emb_type](emb_pertok)
+                        torch.save(processed_emb, out_path)
 
             print(
                 f"Processed batch {i // args.batch_size + 1} / "
