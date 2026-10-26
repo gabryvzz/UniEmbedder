@@ -5,10 +5,6 @@ import torch
 from transformers import AutoModel, AutoTokenizer, EsmcModel, T5EncoderModel
 from Bio import SeqIO
 
-# TEST  ######                                      @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-SURE_LAST_LAYER = False
-##############
-
 PLMS_DICT = {
     # Rostlab models
     "prott5":    "Rostlab/prot_t5_xl_uniref50",
@@ -176,30 +172,26 @@ def main():
             inputs = tokenizer(batch_seqs, padding=True, return_tensors="pt").to(device)
             outputs = model(**inputs, output_hidden_states=True)
 
-            if SURE_LAST_LAYER: #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-                token_embeddings = outputs.last_hidden_state
-            else:
-                if outputs.hidden_states is None:
-                    raise AttributeError("hidden_states is None even if output_hidden_states=True.")
-                if not (-len(outputs.hidden_states) <= args.layer < len(outputs.hidden_states)):
-                    raise IndexError(
-                        f"--layer={args.layer} out of range. "
-                        f"Valid range: [-{len(outputs.hidden_states)}, {len(outputs.hidden_states)-1}]"
-                    )
-                token_embeddings = outputs.hidden_states[args.layer]
+            token_embeddings = outputs.hidden_states[args.layer]
+
+            special_ids = set(tokenizer.all_special_ids)    ###################################################################
 
             print("TOKEN EMBEDDINGS SHAPE:", token_embeddings.shape)
 
             for idx, protein_id in enumerate(batch_ids):
                 protein_id = id_cleaner(protein_id)
 
-                residue_positions = get_residue_token_positions(
-                    tokenizer,
-                    inputs["input_ids"][idx],
-                    inputs["attention_mask"][idx],
+                # token positions corresponding to real residues
+                input_ids = inputs["input_ids"][idx]
+                attn_mask = inputs["attention_mask"][idx].bool()
+
+                residue_mask = torch.tensor(
+                    [(tok.item() not in special_ids) for tok in input_ids],
+                    device=input_ids.device
                 )
 
-                protein_embedding = token_embeddings[idx, residue_positions].detach().cpu()
+                valid_mask = attn_mask & residue_mask
+                protein_embedding = token_embeddings[idx][valid_mask].detach().cpu()
 
                 out_path = os.path.join(args.opath, f"{protein_id}.pt")
                 torch.save(protein_embedding, out_path)
