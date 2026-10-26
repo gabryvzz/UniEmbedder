@@ -5,6 +5,10 @@ import torch
 from transformers import AutoModel, AutoTokenizer, EsmcModel, T5EncoderModel
 from Bio import SeqIO
 
+# TEST  ######                                      @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+SURE_LAST_LAYER = False
+##############
+
 PLMS_DICT = {
     # Rostlab models
     "prott5":    "Rostlab/prot_t5_xl_uniref50",
@@ -39,7 +43,7 @@ def id_cleaner(header: str) -> str:
     if "|" in header:
         identifier = header.split("|")[1]
     else:
-        identifier = header[1:]
+        identifier = header
 
     # Replaces strange characters from the identifier for safe files saving
     return re.sub(r'[\\/*?:"<>|]', "_", identifier)
@@ -55,17 +59,49 @@ def load_model_and_tokenizer(model_name, device):
     model_name = model_name.lower()
 
     if "t5" in model_name:
-            model = T5EncoderModel.from_pretrained(model_name, torch_dtype=torch.float16)
+            model = T5EncoderModel.from_pretrained(
+                model_name, 
+                torch_dtype=torch.float16,
+                output_hidden_states=True
+                )
+
     elif 'esmc' in model_name:
-        model = EsmcModel.from_pretrained(model_name)
+        model = EsmcModel.from_pretrained(
+            model_name,
+            output_hidden_states=True
+            )
+
     elif 'esm2' in model_name:
-        model = AutoModel.from_pretrained(model_name, output_hidden_states=True)
+        model = AutoModel.from_pretrained(
+            model_name, 
+            output_hidden_states=True
+            )
+
     else:   # Work in progress
         raise ValueError(f'{model_name} not supported. Exit...')
 
     model.to(device)
     model.eval()
     return tokenizer, model
+
+
+def get_residue_token_positions(tokenizer, input_ids_1d, attention_mask_1d):
+    """
+    Returns the token positions that correspond to real residues,
+    excluding special tokens and padding.
+    """
+    input_ids_list = input_ids_1d.tolist()
+    attn_list = attention_mask_1d.tolist()
+    special_mask = tokenizer.get_special_tokens_mask(
+        input_ids_list,
+        already_has_special_tokens=True,
+    )
+    positions = [
+        i for i, (is_special, is_attn) in enumerate(zip(special_mask, attn_list))
+        if is_special == 0 and is_attn == 1
+    ]
+    return positions
+
 
 def args_parser():
     parser = argparse.ArgumentParser(
@@ -79,7 +115,7 @@ def args_parser():
     )
     parser.add_argument(
         "--model_name",
-        default="facebook/esm2_t6_8M_UR50D",
+        default="esm2_6m",
         choices=[
              'prott5',
 
@@ -92,13 +128,19 @@ def args_parser():
             'esmc_600m',
             'esmc_6b',
             ],
-        help="Model ID in Hugging Face",
+        help="Model ID in Hugging Face. Default = %(default)s",
+    )
+    parser.add_argument(
+        "--layer",
+        type=int,
+        default=-1,
+        help="Layer index to extract embeddings from (-1 for the last layer, 0 for embedding layer, 1+ for transformer layers). Default = %(default)s"
     )
     parser.add_argument(
         "--batch_size",
         type=int,
         default=16,
-        help='Batch size'
+        help='Batch size. Default = %(default)s'
     )
 
     args = parser.parse_args()
@@ -106,70 +148,68 @@ def args_parser():
 
 def main():
     args = args_parser()
-
     model_name = PLMS_DICT[args.model_name]
 
-    # Creates the embeddings dir and set the device
-    os.makedirs(args.opath, exist_ok=True)                 
+    os.makedirs(args.opath, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f'Device: {device}')
+    print(f"Device: {device}")
 
-    # Load the model
-    # The tokenizer of the model is needed to map every residue in the numeric ID of the model's vocabulary, and adds BOS and EOS  
     tokenizer, model = load_model_and_tokenizer(model_name, device)
 
-    # Read and sort the sequences of the FASTA file
     records = list(SeqIO.parse(args.fasta, "fasta"))
     records.sort(key=lambda r: len(r.seq))
     print(f"Total sequences extracted: {len(records)}")
 
-    # Batch elaboration
     with torch.no_grad():
         for i in range(0, len(records), args.batch_size):
-            batch = records[i: i + args.batch_size]
+            batch = records[i : i + args.batch_size]
             batch_ids = [r.id for r in batch]
-            batch_seqs = [str(r.seq) for r in batch]
 
-            if "t5" in model_name.lower():  # For T5 models the sequences need additonal parsing
-                batch_seqs = [
-                                " ".join(list(re.sub(r"[UZOB]", "X", str(r.seq).upper())))
-                                if "t5" in model_name.lower()
-                                else str(r.seq)
-                                for r in batch
-                            ]
+            is_t5 = "t5" in model_name.lower()
+            batch_seqs = [
+                " ".join(list(re.sub(r"[UZOB]", "X", str(r.seq).upper())))
+                if is_t5
+                else str(r.seq)
+                for r in batch
+            ]
 
-            # Tokenize and adapt the padding to the current batch
-            inputs = tokenizer(batch_seqs, padding=True, return_tensors='pt').to(device)
+            inputs = tokenizer(batch_seqs, padding=True, return_tensors="pt").to(device)
+            outputs = model(**inputs, output_hidden_states=True)
 
-            # take the outputs
-            outputs = model(**inputs)
-
-            # Extract the embeddings of the last layers
-            # Future versions: allow flexibility on the extractin layer
-            if hasattr(outputs, "last_hidden_state"):
-                    hidden_states = outputs.last_hidden_state
+            if SURE_LAST_LAYER: #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+                token_embeddings = outputs.last_hidden_state
             else:
-                    hidden_states = outputs[0]
+                if outputs.hidden_states is None:
+                    raise AttributeError("hidden_states is None even if output_hidden_states=True.")
+                if not (-len(outputs.hidden_states) <= args.layer < len(outputs.hidden_states)):
+                    raise IndexError(
+                        f"--layer={args.layer} out of range. "
+                        f"Valid range: [-{len(outputs.hidden_states)}, {len(outputs.hidden_states)-1}]"
+                    )
+                token_embeddings = outputs.hidden_states[args.layer]
 
-            # Save embeddings
+            print("TOKEN EMBEDDINGS SHAPE:", token_embeddings.shape)
+
             for idx, protein_id in enumerate(batch_ids):
-
                 protein_id = id_cleaner(protein_id)
 
-                seq_len = len(batch_seqs[idx])
+                residue_positions = get_residue_token_positions(
+                    tokenizer,
+                    inputs["input_ids"][idx],
+                    inputs["attention_mask"][idx],
+                )
 
-                # Remove padding and special tokens
-                protein_embedding = (hidden_states[idx, 1 : seq_len + 1]).detach().cpu()
+                protein_embedding = token_embeddings[idx, residue_positions].detach().cpu()
 
                 out_path = os.path.join(args.opath, f"{protein_id}.pt")
-
                 torch.save(protein_embedding, out_path)
 
             print(
-                f"Processed batch {i // args.batch_size + 1} /"
-                f" {(len(records) + args.batch_size - 1) // args.batch_size}"
+                f"Processed batch {i // args.batch_size + 1} / "
+                f"{(len(records) + args.batch_size - 1) // args.batch_size}"
             )
-    print('Extraction completed')
+
+    print("Extraction completed")
 
 
 if __name__ == "__main__":
