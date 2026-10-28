@@ -1,3 +1,26 @@
+# Test and Self resources
 test*
 job*
 self*
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+venv/
+.env
+
+# Local configuration
+*.log
+.DS_Store
+
+# Generated outputs
+outputs/
+embeddings/
+results/
+
+# Model and dataset caches
+.cache/
