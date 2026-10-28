@@ -36,23 +36,22 @@ Choose **ONE** of the following options according to your system configuration.
 
 NVIDIA GPU — CUDA 11.8
 
-python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu118
+    python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu118
 
 CPU only
 
-python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+    python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
 
 
 4. Install the remaining dependencies
 
-
-python -m pip install transformers accelerate huggingface_hub pandas numpy tiktoken sentencepiece protobuf biopython
+    python -m pip install transformers accelerate huggingface_hub pandas numpy tiktoken sentencepiece protobuf biopython
 
 
 5. Verify the installation
 
 
-python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA build:', torch.version.cuda); print('CUDA available:', torch.cuda.is_available())"
+    python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA build:', torch.version.cuda); print('CUDA available:', torch.cuda.is_available())"
 
 
 
