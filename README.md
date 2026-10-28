@@ -99,7 +99,7 @@ Embedding types supported:
 
     Per-token embeddings (pertok): 
 
-        actual output of the plms. They come in a form of (L,D) tensors, with:
+        Actual output of the plms. They come in a form of (L,D) tensors, with:
 
             L: length of the proteins
             D: embedding dimensions; refers to the number of 
@@ -107,5 +107,5 @@ Embedding types supported:
     
     Average pooling embeddings (avgpool): 
 
-        embedding vectors obtained after average pooling of the per-token embeddings. 
+        Embedding vectors obtained after average pooling of the per-token embeddings. 
         They come in a form of (D,) tensors with D equals to the embedding dimensions
