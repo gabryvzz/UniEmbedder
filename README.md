@@ -36,15 +36,11 @@ Choose **ONE** of the following options according to your system configuration.
 
 NVIDIA GPU — CUDA 11.8
 
-    ```bash
     python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu118
-    ```
 
 CPU only
 
-    ```bash
     python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
-    ```
 4. Install the remaining dependencies
 
     ```bash
