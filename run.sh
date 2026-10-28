@@ -1,7 +1,7 @@
 #!/bin/bash
 
 
-#SBATCH -J "UniEmbedding_esmc_300m"
+#SBATCH -J "UniEmbedding"
 #SBATCH -o job_%j.out
 #SBATCH -e job_%j.err
 #SBATCH --time=00:30:00
@@ -33,16 +33,17 @@ module load mpi
 
 # 1. Conda env activation
 source ~/.bashrc
-conda activate torch_env
+# change "your_env" with the name of your environment @@@
+conda activate your_env
 
 # 2. Redirects on HF cache in lustre storage
 export HF_HOME="/l/users/$USER/huggingface_cache"
 mkdir -p "$HF_HOME"
 
-# (For the future)
+# Place here your HuggingFace token and uncomment
 # export HF_TOKEN="<token>"
 
-# 3. Arguments
+# 3. Arguments (feel free to modify)
 FASTA_FILE=$1
 OUTPUT_DIR=$2
 MODEL_NAME=$3
@@ -53,7 +54,6 @@ python run.py \
     --fasta "$FASTA_FILE" \
     --opath "$OUTPUT_DIR" \
     --model_name "$MODEL_NAME" \
-    --layer "$LAYER" \
     --batch_size 16
 
 echo "=== Job COMPLETED - $(date) ==="
