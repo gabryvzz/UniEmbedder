@@ -6,7 +6,7 @@ Stores functions for pooling techniques
 
 import torch
 
-def check_2d_emb(emb: torch.Tensor) -> torch.Tensor:
+def validate_2d_emb(emb: torch.Tensor) -> torch.Tensor:
     '''Checks whether the embedding is a 2D size embedding'''
     if emb.ndim != 2:
         raise ValueError(
@@ -21,5 +21,5 @@ def check_2d_emb(emb: torch.Tensor) -> torch.Tensor:
 
 def avg_pooling(emb_pertok: torch.Tensor) -> torch.Tensor:
     '''Computes the Avrage Pool embeddings'''
-    emb_pertok = check_2d_emb(emb_pertok)   # Security check
+    emb_pertok = validate_2d_emb(emb_pertok)   # Security check
     return torch.mean(emb_pertok, dim=0).detach().cpu().to(torch.float32).contiguous()

@@ -15,21 +15,77 @@ EMBTYPES_TO_FUNC = {
 
 PLMS_DICT = {
     # Rostlab models
-    "prott5":    "Rostlab/prot_t5_xl_uniref50",
+    "prott5": {
+        "name": "Rostlab/prot_t5_xl_uniref50",
+        "n_transformer_layers": 24},
+
     # ESM2 models
-    "esm2_6m":   "facebook/esm2_t6_8M_UR50D",
-    "esm2_650m": "facebook/esm2_t33_650M_UR50D",
-    "esm2_3b":   "facebook/esm2_t36_3B_UR50D",
-    "esm2_15b":  "facebook/esm2_t48_15B_UR50D",
+    "esm2_8m": {
+        "name": "facebook/esm2_t6_8M_UR50D",
+        "n_transformer_layers": 6,
+    },
+    "esm2_650m": {
+        "name": "facebook/esm2_t33_650M_UR50D",
+        "n_transformer_layers": 33,
+    },
+
+    "esm2_3b": {
+        "name": "facebook/esm2_t36_3B_UR50D",
+        "n_transformer_layers": 36,
+    },
+
+    "esm2_15b": {                           # NOT IMPLEMENTED...
+        "name": "facebook/esm2_t48_15B_UR50D",
+        "n_transformer_layers": 48,
+    },
+
     # ESMC (Cambrian) Models
-    "esmc_300m": "biohub/ESMC-300M",
-    "esmc_600m": "biohub/ESMC-600M",
-    "esmc_6b":   "biohub/ESMC-6B",
+    "esmc_300m": {
+        "name": "biohub/ESMC-300M",
+        "n_transformer_layers": 30,
+    },
+
+    "esmc_600m":{
+        "name": "biohub/ESMC-600M",
+        "n_transformer_layers": 36,
+    },
+
+    "esmc_6b": {
+        "name": "biohub/ESMC-6B",
+        "n_transformer_layers": 80,
+    },
+
 
 }
 
+def check_layer(layer: int, model_name: str) -> int:
+
+    """Checks layer consistency and returns the normalized layer index."""
+
+    if not isinstance(layer, int):
+        raise TypeError("layer must be an integer.")
+
+    if model_name not in PLMS_DICT:
+        raise KeyError(f"Unknown model '{model_name}'.")
+
+    if layer < -1:
+        raise ValueError(
+            f"Only -1 is allowed as negative index (selected layer = {layer})."
+        )
+
+    # n_layers refers to the number of embedding layer + transformer layers of the model:
+    #   hidden_states[0] = embedding output
+    #   hidden_states[1..n_layers] = transformer layers
+    n_layers = PLMS_DICT[model_name]["n_transformer_layers"]
 
 
+    if layer == n_layers:
+        raise ValueError(f"Please use -1 to extract the last layer, (selected layer = {layer}).")
+
+    if layer > n_layers:
+        raise ValueError(f"{model_name} has valid hidden state indices in [0, {n_layers}], (selected layer = {layer}).")
+    
+    print(f"Extracting layer {layer} from model {model_name}...")
 
 def id_cleaner(header: str) -> str:
     """Extracts the main identifier from a FASTA header
@@ -54,42 +110,57 @@ def id_cleaner(header: str) -> str:
     # Replaces strange characters from the identifier for safe files saving
     return re.sub(r'[\\/*?:"<>|]', "_", identifier)
          
-
-
-
-
 def load_model_and_tokenizer(model_name, device):
+    '''
+    Loads HuggingFace tokenizer and pretrained plms
+    '''
     print(f'Loading {model_name}...')
+
+    # Loading the model tokenizer; it is used to allow the model to map each residue in the plm's vocabulary
     tokenizer = AutoTokenizer.from_pretrained(model_name, do_lower_case=False)
 
-    model_name = model_name.lower()
+    model_name_lower = model_name.lower()       # store a lowercase version od the model_name for more control
 
-    if "t5" in model_name:
+    # plms handling: all hidden layers are requested (output_hidden_states=True)
+    if "t5" in model_name_lower:
             model = T5EncoderModel.from_pretrained(
                 model_name, 
                 torch_dtype=torch.float16,
                 output_hidden_states=True
                 )
 
-    elif 'esmc' in model_name:
+    elif 'esmc' in model_name_lower:
         model = EsmcModel.from_pretrained(
             model_name,
+            torch_dtype=torch.float16,
             output_hidden_states=True
             )
 
-    elif 'esm2' in model_name:
-        model = AutoModel.from_pretrained(
-            model_name, 
-            output_hidden_states=True
-            )
+    elif 'esm2' in model_name_lower:                  # ESM2_15B is handled differently because he is fat (60 G)
+        if 'esm2_t48_15B_UR50D' in model_name:
+            model = AutoModel.from_pretrained(
+                model_name, 
+                torch_dtype=torch.float16,
+                device_map="auto",              # lowers memory burden
+                low_cpu_mem_usage=True,         # lowers memory burden
+                output_hidden_states=True
+                )
+        else:
+            model = AutoModel.from_pretrained(
+                model_name, 
+                torch_dtype=torch.float16,
+                output_hidden_states=True
+                )
 
     else:   # Work in progress
         raise ValueError(f'{model_name} not supported. Exit...')
 
-    model.to(device)
-    model.eval()
-    return tokenizer, model
+    # all models except ESM2_15B are moved to the requested device 
+    if 'esm2_t48_15B_UR50D' not in model_name:
+        model.to(device)
 
+    model.eval()            # evaluation mode; no parameter will be tuned
+    return tokenizer, model
 
 def get_residue_token_positions(tokenizer, input_ids_1d, attention_mask_1d):
     """
@@ -108,7 +179,6 @@ def get_residue_token_positions(tokenizer, input_ids_1d, attention_mask_1d):
     ]
     return positions
 
-
 def args_parser():
     parser = argparse.ArgumentParser(
         description="Extracts Embeddings from a fasta file. \
@@ -123,15 +193,13 @@ def args_parser():
     )
     parser.add_argument(
         "--model_name",
-        default="esm2_6m",
+        default="esm2_8m",
         choices=[
              'prott5',
-
-            'esm2_6m',
+            'esm2_8m',
             'esm2_650m',
             'esm2_3b',
             'esm2_15b',
-
             'esmc_300m',
             'esmc_600m',
             'esmc_6b',
@@ -142,7 +210,9 @@ def args_parser():
         "--layer",
         type=int,
         default=-1,
-        help="Layer index to extract embeddings from (-1 for the last layer, 0 for embedding layer, 1+ for transformer layers). Default = %(default)s"
+        help="Layer index to extract embeddings from (-1 for the last layer, 0 for embedding layer, 1+ for transformer layers). \
+                WARNING: for last layer extraction use the -1 notation; for the other layers please use the non-negative notation\
+                Default = %(default)s"
     )
     parser.add_argument(
         "--emb_types",
@@ -163,56 +233,80 @@ def args_parser():
     return args
 
 def main():
-    args = args_parser()
-    model_name = PLMS_DICT[args.model_name]
-
-    os.makedirs(args.opath, exist_ok=True)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    #### DATA PREPARATION ######
+    args = args_parser()                                            # Arguments extraction
+    device = "cuda" if torch.cuda.is_available() else "cpu"         # GPU/CPU procedures
     print(f"Device: {device}")
 
-    tokenizer, model = load_model_and_tokenizer(model_name, device)
+    #### WORK IN PROGRESS #####
+    if args.model_name == "esm2_15b":
+        raise ValueError(f"ESM2_15B is not supported yet.")
+    ###########################
 
-    records = list(SeqIO.parse(args.fasta, "fasta"))
+    check_layer(int(args.layer), args.model_name)                   # Ensures coherence embedding extraction of the related plm
+
+    model_name: str = PLMS_DICT[args.model_name]["name"]            # Extracs the HugingFace model name from the PLM_DICT
+
+    os.makedirs(args.opath, exist_ok=True)                          # Creates the output directory is it does not exist already                     
+
+    tokenizer, model = load_model_and_tokenizer(model_name, device) # Returns HuggingFace tokenizer and plm 
+
+    # Use Biopython to parse FASTA file and extract sequences
+    records: list = list(SeqIO.parse(args.fasta, "fasta"))
+    # sort the sequences by length; this will help with memory burden after padding
     records.sort(key=lambda r: len(r.seq))
+
     print(f"Total sequences extracted: {len(records)}")
 
-    with torch.no_grad():
-        for i in range(0, len(records), args.batch_size):
-            batch = records[i : i + args.batch_size]
-            batch_ids = [r.id for r in batch]
+    #### EXTRACTION PROCEDURE ######
+    with torch.no_grad():   # Inference mode
+        for i in range(0, len(records), args.batch_size):           # Loops over the sequences, one batch at a time
+            batch = records[i : i + args.batch_size]                # extracts the entries of the batch
+            batch_ids = [r.id for r in batch]                       # extracts the identifiers of the batch
 
-            is_t5 = "t5" in model_name.lower()
-            batch_seqs = [
+            is_t5: bool = "t5" in model_name.lower()                # variabe that checks if the model is a t5
+
+            # Builds the list of sequences. t5 model is handled differently
+            batch_seqs: list = [
                 " ".join(list(re.sub(r"[UZOB]", "X", str(r.seq).upper())))
                 if is_t5
                 else str(r.seq)
                 for r in batch
             ]
 
+            # the sequences are parsed with the tokenizer adding padding
             inputs = tokenizer(batch_seqs, padding=True, return_tensors="pt").to(device)
+            # extraxts the embeddings of every layer (output_hidden_states=True)
             outputs = model(**inputs, output_hidden_states=True)
+            # extracts the desired embedding
+            token_embeddings = outputs.hidden_states[args.layer] if int(args.layer) != -1 else outputs.last_hidden_state
 
-            token_embeddings = outputs.hidden_states[args.layer]
+            special_ids = set(tokenizer.all_special_ids)    # Save special_token ids
 
-            special_ids = set(tokenizer.all_special_ids)    ###################################################################
-
-            for idx, protein_id in enumerate(batch_ids):
-                protein_id = id_cleaner(protein_id)
+            for idx, protein_id in enumerate(batch_ids):    # looping over all the indexes and identifiers of the batch
+                protein_id = id_cleaner(protein_id)         # cleans the identifier
 
                 # token positions corresponding to real residues
-                input_ids = inputs["input_ids"][idx]
-                attn_mask = inputs["attention_mask"][idx].bool()
+                input_ids = inputs["input_ids"][idx]                # retrieves token id
 
+                ## SPECIAL TOKENS AND PADDING HANDLING ########
+                # this will take padded positions as skip positions (False) 
+                attn_mask = inputs["attention_mask"][idx].bool()    
+                # this will take special tokens (like <BOS>/<CLS> and <EOS>) as skip positions (False) 
                 residue_mask = torch.tensor(
                     [(tok.item() not in special_ids) for tok in input_ids],
                     device=input_ids.device
                 )
-
+                # combine attn_mask and residue_mask to store as True only original aminoacidic residues
                 valid_mask = attn_mask & residue_mask
+
+                ## EXTRACT AND SAVE EMBEDDINGS ########
+                # Embedding extraction (finally)
                 emb_pertok = token_embeddings[idx][valid_mask].detach().cpu().to(torch.float32).contiguous()
 
-                for emb_type in args.emb_types:
+                for emb_type in args.emb_types:             # Looping over all the embedding types to save them 
 
+                    # output pytorch file preparation
                     pt_filename = f"{protein_id}_{emb_type}.pt"
                     out_path = os.path.join(args.opath, pt_filename)
 
