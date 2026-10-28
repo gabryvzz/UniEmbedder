@@ -62,6 +62,7 @@ python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA build
 ### 6. HuggingFace authentication
 Generate a HF token:
 Log-in in HuggingFace → Settings → Access Tokens → Create a token with read permissions
+
 Save your HF_TOKEN in a safe place
 
 Run the Bash command (you need to do it every time)
