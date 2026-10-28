@@ -162,23 +162,6 @@ def load_model_and_tokenizer(model_name, device):
     model.eval()            # evaluation mode; no parameter will be tuned
     return tokenizer, model
 
-def get_residue_token_positions(tokenizer, input_ids_1d, attention_mask_1d):
-    """
-    Returns the token positions that correspond to real residues,
-    excluding special tokens and padding.
-    """
-    input_ids_list = input_ids_1d.tolist()
-    attn_list = attention_mask_1d.tolist()
-    special_mask = tokenizer.get_special_tokens_mask(
-        input_ids_list,
-        already_has_special_tokens=True,
-    )
-    positions = [
-        i for i, (is_special, is_attn) in enumerate(zip(special_mask, attn_list))
-        if is_special == 0 and is_attn == 1
-    ]
-    return positions
-
 def args_parser():
     parser = argparse.ArgumentParser(
         description="Extracts Embeddings from a fasta file. \
