@@ -34,22 +34,11 @@ conda activate emb_env
 
 Choose **ONE** of the following options according to your system configuration.
 
-**NVIDIA GPU — CUDA 11.8**
+NVIDIA GPU — CUDA 11.8
 ```bash
 python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu118
 ```
-
-**NVIDIA GPU — CUDA 12.6**
-```bash
-python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu126
-```
-
-**NVIDIA GPU — CUDA 12.8**
-```bash
-python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128
-```
-
-**CPU only**
+CPU only
 ```bash
 python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
 ```
