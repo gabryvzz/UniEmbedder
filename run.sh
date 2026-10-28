@@ -47,7 +47,6 @@ mkdir -p "$HF_HOME"
 FASTA_FILE=$1
 OUTPUT_DIR=$2
 MODEL_NAME=$3
-LAYER=$4
 
 # 4. Script execution
 python run.py \
