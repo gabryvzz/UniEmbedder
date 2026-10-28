@@ -247,7 +247,7 @@ def main():
             batch = records[i : i + args.batch_size]                # extracts the entries of the batch
             batch_ids = [r.id for r in batch]                       # extracts the identifiers of the batch
 
-            is_t5: bool = "t5" in model_name.lower()                # variabe that checks if the model is a t5
+            is_t5: bool = "t5" in model_name.lower()                # variable that checks if the model is a t5
 
             # Builds the list of sequences. t5 model is handled differently
             batch_seqs: list = [
