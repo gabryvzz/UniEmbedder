@@ -226,11 +226,11 @@ def main():
         raise ValueError(f"ESM2_15B is not supported yet.")
     ###########################
 
-    check_layer(int(args.layer), args.model_name)                   # Ensures coherence embedding extraction of the related plm
+    check_layer(int(args.layer), args.model_name)                   # Ensures coherent embedding extraction of the related plm
 
     model_name: str = PLMS_DICT[args.model_name]["name"]            # Extracs the HugingFace model name from the PLM_DICT
 
-    os.makedirs(args.opath, exist_ok=True)                          # Creates the output directory is it does not exist already                     
+    os.makedirs(args.opath, exist_ok=True)                          # Creates the output directory if it does not exist already                     
 
     tokenizer, model = load_model_and_tokenizer(model_name, device) # Returns HuggingFace tokenizer and plm 
 
