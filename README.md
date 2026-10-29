@@ -59,7 +59,7 @@ python -m pip install transformers accelerate huggingface_hub pandas numpy tikto
 python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA build:', torch.version.cuda); print('CUDA available:', torch.cuda.is_available())"
 ```
 
-### 6. HuggingFace authentication
+### 6. HuggingFace authentication (Optional)
 Generate a HF token:
 Log-in in HuggingFace → Settings → Access Tokens → Create a token with read permissions
 
