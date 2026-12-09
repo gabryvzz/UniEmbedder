@@ -10,9 +10,37 @@ from pretrained models and save them for downstream analysis.
 
 ## Supported models
 
-- ProtT5
-- ESM2 (except ESM2_15B)
-- ESMC
+```mermaid
+flowchart LR
+    subgraph T5["Rostlab · ProtT5"]
+        prott5["<b>prott5</b><br/>3B params · D = 1024 · 24 layers"]
+    end
+
+    subgraph ESM2["Meta AI · ESM2"]
+        esm2_8m["<b>esm2_8m</b><br/>8M params · D = 320 · 6 layers"]
+        esm2_650m["<b>esm2_650m</b><br/>650M params · D = 1280 · 33 layers"]
+        esm2_3b["<b>esm2_3b</b><br/>3B params · D = 2560 · 36 layers"]
+        esm2_15b["<b>esm2_15b</b><br/>15B params · D = 5120 · 48 layers<br/><i>not supported yet</i>"]
+    end
+
+    subgraph ESMC["ESM C · Cambrian"]
+        esmc_300m["<b>esmc_300m</b><br/>300M params · D = 960 · 30 layers"]
+        esmc_600m["<b>esmc_600m</b><br/>600M params · D = 1152 · 36 layers"]
+        esmc_6b["<b>esmc_6b</b><br/>6B params · D = 2560 · 80 layers"]
+    end
+
+    IN["FASTA file"] --> RUN["run.py<br/>--model_name"]
+    RUN --> T5
+    RUN --> ESM2
+    RUN --> ESMC
+    T5 --> OUT
+    ESM2 --> OUT
+    ESMC --> OUT
+    OUT["Embeddings (.pt)<br/>pertok: (L, D)<br/>avgpool: (D,)"]
+
+    classDef wip stroke-dasharray: 5 5,color:#888
+    class esm2_15b wip
+```
 
 ## Installation
 
