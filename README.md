@@ -3,14 +3,14 @@
 A Python pipeline for extracting protein sequence embeddings
 using pretrained protein language models.
 
+## Pipeline
+
+![UniEmbedder pipeline](docs/uniembedder_pipeline.png)
+
 ## Overview
 
 This project provides tools to extract protein representations
 from pretrained models and save them for downstream analysis.
-
-## Pipeline
-
-![UniEmbedder pipeline](docs/uniembedder_pipeline.png)
 
 ## Installation
 
