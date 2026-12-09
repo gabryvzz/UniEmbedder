@@ -3,8 +3,6 @@
 A Python pipeline for extracting protein sequence embeddings
 using pretrained protein language models.
 
-## Pipeline
-
 ![UniEmbedder pipeline](docs/uniembedder_pipeline.png)
 
 ## Overview
