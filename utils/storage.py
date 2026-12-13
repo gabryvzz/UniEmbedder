@@ -1,9 +1,8 @@
-#!/usr/bin/env python
 """Write and read PLM embeddings stored in HDF5 files, keyed by sequence hash.
 
 File layout:
     pertok/<md5>   (L, D) per-residue embedding
-    avgpool/<md5>     (D,)   avgpool over residues
+    mean/<md5>     (D,)   mean over residues
     file attrs:    run metadata (model, layer, dtype, ...)
     pertok/<md5> attrs: ids (original protein IDs), seq_len (true sequence length)
 """
@@ -55,7 +54,7 @@ class H5Writer:
             ds.attrs["ids"] = ids + [protein_id]
 
     def write(self, key: str, protein_id: str, emb_pertok: np.ndarray, seq_len: int) -> None:
-        """Store the per-residue embedding and its avgpool for one sequence."""
+        """Store the per-residue embedding and its mean for one sequence."""
         emb = np.asarray(emb_pertok, dtype=np.float32)
         emb_cast = emb.astype(self.dtype)
         if not np.isfinite(emb_cast).all():  # e.g. values above the float16 max (~65504)
@@ -64,13 +63,18 @@ class H5Writer:
         ds = self.h5.create_dataset(f"pertok/{key}", data=emb_cast)
         ds.attrs["ids"] = [protein_id]
         ds.attrs["seq_len"] = seq_len  # if emb.shape[0] != seq_len the model truncated the sequence
-        # avgpool computed in float32, then cast: more accurate than averaging float16 values
-        self.h5.create_dataset(f"avgpool/{key}", data=emb.mean(axis=0).astype(self.dtype))
+        # Mean computed in float32, then cast: more accurate than averaging float16 values
+        self.h5.create_dataset(f"mean/{key}", data=emb.mean(axis=0).astype(self.dtype))
 
     def close(self) -> None:
         """Close the file and publish it under its final name."""
         self.h5.close()
         os.replace(self.tmp, self.path)  # atomic on the same filesystem
+
+    def abort(self) -> None:
+        """Close the file WITHOUT publishing it: the .tmp is kept so the run can continue with --resume."""
+        if self.h5.id.valid:  # skip if already closed
+            self.h5.close()
 
 
 class EmbeddingStore:
@@ -104,18 +108,53 @@ class EmbeddingStore:
         return seq_key(seq) in self._index
 
     def get(self, seq: str, kind: str = "pertok") -> np.ndarray:
-        """Return one embedding as float32: kind='pertok' -> (L, D), kind='avgpool' -> (D,)."""
-        key = seq_key(seq)
+        """Return one embedding as float32: kind='pertok' -> (L, D), kind='mean' -> (D,)."""
+        return self.get_by_key(seq_key(seq), kind)
+
+    def get_by_key(self, key: str, kind: str = "pertok") -> np.ndarray:
+        """Same as get(), but takes the md5 key directly."""
         if key not in self._index:
             raise KeyError(f"Sequence not found (md5 {key})")
         # [()] reads the whole dataset from disk into a numpy array
         return self._index[key][f"{kind}/{key}"][()].astype(np.float32)
 
-    def get_many(self, seqs, kind: str = "avgpool") -> np.ndarray:
-        """Stack avgpool embeddings into an (N, D) matrix; for 'pertok' loop over get() (lengths differ)."""
-        if kind != "avgpool":
-            raise ValueError("get_many only supports kind='avgpool'")
-        return np.stack([self.get(s, "avgpool") for s in seqs])
+    # ---- Lookup by protein ID (uses the 'ids' attribute written by H5Writer) ----
+
+    def _build_id_index(self) -> None:
+        """Map every stored protein ID to its sequence key. Built on first use, then cached."""
+        if getattr(self, "_id_index", None) is not None:
+            return
+        self._id_index = {}
+        for key, h5 in self._index.items():
+            for pid in h5[f"pertok/{key}"].attrs.get("ids", []):
+                self._id_index.setdefault(str(pid), key)
+
+    def ids(self) -> list:
+        """All protein IDs stored (several IDs can point to the same sequence)."""
+        self._build_id_index()
+        return list(self._id_index)
+
+    def key_of(self, protein_id: str) -> str:
+        """md5 key of the sequence stored under this protein ID."""
+        self._build_id_index()
+        if protein_id not in self._id_index:
+            raise KeyError(f"Protein ID not found: {protein_id}")
+        return self._id_index[protein_id]
+
+    def get_by_id(self, protein_id: str, kind: str = "pertok") -> np.ndarray:
+        """Return one embedding looked up by protein ID (the cleaned ID, e.g. 'P09211')."""
+        return self.get_by_key(self.key_of(protein_id), kind)
+
+    def seq_len(self, protein_id: str) -> int:
+        """True length of the sequence stored under this protein ID."""
+        key = self.key_of(protein_id)
+        return int(self._index[key][f"pertok/{key}"].attrs["seq_len"])
+
+    def get_many(self, seqs, kind: str = "mean") -> np.ndarray:
+        """Stack mean embeddings into an (N, D) matrix; for 'pertok' loop over get() (lengths differ)."""
+        if kind != "mean":
+            raise ValueError("get_many only supports kind='mean'")
+        return np.stack([self.get(s, "mean") for s in seqs])
 
     def close(self) -> None:
         for h5 in self._h5:
