@@ -46,7 +46,7 @@ python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/
 
 
 ```bash
-python -m pip install transformers accelerate huggingface_hub pandas numpy tiktoken sentencepiece protobuf biopython
+python -m pip install transformers accelerate huggingface_hub pandas numpy tiktoken sentencepiece protobuf biopython h5py
 ```
 
 ### 5. Verify the installation
@@ -77,6 +77,11 @@ See the command-line options:
     Example:
     python run.py --fasta <file.fa> --opath <output_emb_dir> --model_name <model_name> 
 
+    Example (HDF5 output, see Output):
+    python run.py --fasta <file.fa> --opath <output_emb_dir> --model_name <model_name> --format h5
+
+An interrupted h5 run leaves a `<name>.h5.tmp` file: rerun the same command with `--resume` to compute only the missing sequences.
+
 Use the file:
 
     run.sh
@@ -92,6 +97,36 @@ Protein identifiers will be extracted from the fasta file
 ## Output
 
 The output embeddings will be stored in the specified --opath <output_emb_dir> dir
+
+### HDF5 format (`--format h5`)
+
+One file per run: `<output_emb_dir>/<model_name>/layer<L>/<fasta_name>.h5`
+
+    pertok/<md5>   (L, D) per-token embeddings
+    mean/<md5>     (D,)   average pooling embeddings
+    file attributes: model, layer, dtype (float16 by default, see --dtype), fasta
+
+Each protein is stored under the md5 of its sequence: identical sequences are stored once, and their protein identifiers are kept in the `ids` attribute.
+
+Quick look at a file (metadata and one line per protein):
+
+    python inspect_h5.py <file.h5>
+
+Load embeddings in Python (`utils/embeddings.py`):
+
+```python
+from utils.embeddings import get_embedding, get_embeddings
+
+emb_dir = "<output_emb_dir>/esm2_8m/layer-1"
+x = get_embedding(emb_dir, "P09211")                    # (L, D) per-token
+v = get_embedding(emb_dir, "P09211", kind="mean")       # (D,)
+X = get_embeddings(emb_dir, ["P09211", "O14880"])       # (N, D) mean embeddings
+```
+
+`utils/embeddings.py` also provides `cosine_similarity`, `similarity_matrix` and `residue_similarity` to compare embeddings.
+
+### PT format (`--format pt`, default)
+
 Embeddings will be stored in .pt files with format:
 
     <protein_identifier>_<embedding_type>.pt
